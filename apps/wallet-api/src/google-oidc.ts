@@ -74,6 +74,16 @@ export async function verifyGoogleIdToken(
   if (clientId && payload.aud !== clientId) throw new Error("aud does not match GOOGLE_CLIENT_ID");
   if (!payload.exp || payload.exp * 1000 < Date.now()) throw new Error("id token expired");
   if (!payload.sub) throw new Error("id token has no sub");
+  // email_verified rule (documented): an email address carried by the token
+  // may only be returned to callers — and so keyed on, displayed, or used for
+  // tenant/profile identity — when Google has verified it. A token carrying
+  // an email whose email_verified is not exactly true (explicitly false OR
+  // the claim absent) is rejected, so no address-based lookup can ever be
+  // driven by an unverified address. A token with no email at all is
+  // unaffected: identity rests on `sub` alone (tenant keys are sub-derived).
+  if (payload.email !== undefined && payload.email_verified !== true) {
+    throw new Error("id token email is not verified");
+  }
   if (expectedNonce !== undefined) {
     if (!payload.nonce) throw new Error("id token is missing required nonce");
     if (payload.nonce !== expectedNonce) throw new Error("id token nonce mismatch");

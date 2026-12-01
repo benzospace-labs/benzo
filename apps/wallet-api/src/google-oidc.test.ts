@@ -324,3 +324,66 @@ describe("verifyGoogleIdToken - kid miss refetch and cooldown", () => {
     }
   });
 });
+
+describe("verifyGoogleIdToken - email_verified rule", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    _resetJwksCacheForTest();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  function stubJwks(key: ReturnType<typeof createTestKey>) {
+    globalThis.fetch = vi.fn(async () => {
+      return new Response(JSON.stringify({ keys: [key.jwk] }), { status: 200 });
+    }) as unknown as typeof fetch;
+  }
+
+  it("rejects a token whose email_verified is false", async () => {
+    const key = createTestKey("key-1");
+    stubJwks(key);
+    const token = makeIdToken(key.privateKey, "key-1", {
+      email: "attacker@example.com",
+      email_verified: false,
+    });
+    await expect(verifyGoogleIdToken(token, "test-client-id")).rejects.toThrow(
+      "id token email is not verified"
+    );
+  });
+
+  it("rejects a token carrying an email when email_verified is absent (documented rule: email requires email_verified === true)", async () => {
+    const key = createTestKey("key-1");
+    stubJwks(key);
+    const token = makeIdToken(key.privateKey, "key-1", {
+      email: "unverified@example.com",
+    });
+    await expect(verifyGoogleIdToken(token, "test-client-id")).rejects.toThrow(
+      "id token email is not verified"
+    );
+  });
+
+  it("accepts a token whose email is verified", async () => {
+    const key = createTestKey("key-1");
+    stubJwks(key);
+    const token = makeIdToken(key.privateKey, "key-1", {
+      email: "owner@example.com",
+      email_verified: true,
+    });
+    const claims = await verifyGoogleIdToken(token, "test-client-id");
+    expect(claims.email).toBe("owner@example.com");
+    expect(claims.email_verified).toBe(true);
+  });
+
+  it("accepts a token with no email at all (identity rests on sub)", async () => {
+    const key = createTestKey("key-1");
+    stubJwks(key);
+    const token = makeIdToken(key.privateKey, "key-1");
+    const claims = await verifyGoogleIdToken(token, "test-client-id");
+    expect(claims.sub).toBe("user-123");
+    expect(claims.email).toBeUndefined();
+  });
+});
